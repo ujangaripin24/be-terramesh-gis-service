@@ -1,0 +1,68 @@
+package main
+
+import (
+	"be-terramesh-gis-service/internal/config"
+	"be-terramesh-gis-service/internal/database"
+	"be-terramesh-gis-service/internal/domain/delivery"
+	"be-terramesh-gis-service/internal/shared/interceptor"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+func main() {
+	// database
+	cfg, err := config.LoadDatabaseConfig()
+	if err != nil {
+		log.Fatalf("[SERVICE-GIS] Gagal memuat konfigurasi: %v", err)
+	}
+	db, err := database.ConnectPostgreSQL(cfg.DBDsn)
+	if err != nil {
+		log.Printf("[SERVICE-GIS] Gagal terhubung ke database PostgreSQL: %v", err)
+	} else {
+		defer db.Close()
+	}
+
+	// redis (untuk cek blacklist token logout)
+	redisCfg, err := config.LoadRedisConfig()
+	if err != nil {
+		log.Fatalf("[CONFIG] Gagal memuat konfigurasi Redis: %v", err)
+	}
+	rdb, err := database.ConnectRedis(redisCfg)
+	if err != nil {
+		log.Fatalf("[REDIS] Status: GAGAL -> %v", err)
+	} else {
+		defer rdb.Close()
+	}
+
+	// jwt token config
+	tokenCfg, err := config.LoadTokenConfig()
+	if err != nil {
+		log.Fatalf("[CONFIG] Gagal memuat konfigurasi Token JWT: %v", err)
+	}
+
+	// interceptor / guard middleware
+	blacklistChecker := interceptor.NewRedisBlacklistChecker(rdb)
+	userMiddleware := interceptor.VerifyTokenMiddleware(tokenCfg.AccessSecret, blacklistChecker)
+	userHandler := delivery.NewUserHandler(userMiddleware)
+
+	r := gin.Default()
+
+	r.GET("/user/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"status":  http.StatusOK,
+			"message": "[SERVICE-USER] Server Berhasil Berjalan",
+			"date":    time.Now().Format("2006-01-02 15:04:05"),
+		})
+	})
+
+	userHandler.RegisterRoutes(r)
+
+	fmt.Println("[SERVICE-USER] Server running on port:", cfg.AppPort)
+	if err := r.Run(":" + cfg.AppPort); err != nil {
+		log.Fatalf("[SERVICE-USER] Gagal menjalankan server: %v", err)
+	}
+}
