@@ -46,23 +46,23 @@ func main() {
 
 	// interceptor / guard middleware
 	blacklistChecker := interceptor.NewRedisBlacklistChecker(rdb)
-	userMiddleware := interceptor.VerifyTokenMiddleware(tokenCfg.AccessSecret, blacklistChecker)
-	userHandler := delivery.NewUserHandler(userMiddleware)
+	gisMiddleware := interceptor.VerifyTokenMiddleware(tokenCfg.AccessSecret, blacklistChecker)
+	gisHandler := delivery.NewGisHandler(gisMiddleware)
 
 	r := gin.Default()
 
-	r.GET("/user/health", func(c *gin.Context) {
+	r.GET("/gis/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"status":  http.StatusOK,
-			"message": "[SERVICE-USER] Server Berhasil Berjalan",
+			"message": "[SERVICE-GIS] Server Berhasil Berjalan",
 			"date":    time.Now().Format("2006-01-02 15:04:05"),
 		})
 	})
 
-	userHandler.RegisterRoutes(r)
+	gisHandler.RegisterRoutes(r)
 
-	fmt.Println("[SERVICE-USER] Server running on port:", cfg.AppPort)
+	fmt.Println("[SERVICE-GIS] Server running on port:", cfg.AppPort)
 	if err := r.Run(":" + cfg.AppPort); err != nil {
-		log.Fatalf("[SERVICE-USER] Gagal menjalankan server: %v", err)
+		log.Fatalf("[SERVICE-GIS] Gagal menjalankan server: %v", err)
 	}
 }
