@@ -4,16 +4,24 @@ import (
 	"be-terramesh-gis-service/internal/config"
 	"be-terramesh-gis-service/internal/database"
 	"be-terramesh-gis-service/internal/domain/delivery"
+	"be-terramesh-gis-service/internal/domain/repository"
+	"be-terramesh-gis-service/internal/domain/usecase"
 	"be-terramesh-gis-service/internal/shared/interceptor"
+	"context"
 	"fmt"
 	"log"
 	"net/http"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	appCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	// database
 	cfg, err := config.LoadDatabaseConfig()
 	if err != nil {
@@ -26,7 +34,7 @@ func main() {
 		defer db.Close()
 	}
 
-	// redis (untuk cek blacklist token logout)
+	// redis
 	redisCfg, err := config.LoadRedisConfig()
 	if err != nil {
 		log.Fatalf("[CONFIG] Gagal memuat konfigurasi Redis: %v", err)
@@ -43,6 +51,26 @@ func main() {
 	if err != nil {
 		log.Fatalf("[CONFIG] Gagal memuat konfigurasi Token JWT: %v", err)
 	}
+
+	// kafka message broker
+	kafkaCfg, err := config.LoadKafkaConfig()
+	if err != nil {
+		log.Fatalf("[CONFIG] Gagal memuat konfigurasi Kafka: %v", err)
+	}
+
+	kafkaClient, err := database.ConnectKafka(kafkaCfg)
+	if err != nil {
+		log.Printf("[SERVICE-USER] Gagal terhubung ke Kafka: %v", err)
+	} else {
+		defer kafkaClient.Close()
+	}
+
+	// dependency injection (clean architecture)
+	userRepo := repository.NewPostgresUserRepository(db)
+	userUsecase := usecase.NewUserUsecase(userRepo)
+
+	userConsumer := usecase.NewUserEventConsumer(kafkaClient, userUsecase, kafkaCfg)
+	go userConsumer.Start(appCtx)
 
 	// interceptor / guard middleware
 	blacklistChecker := interceptor.NewRedisBlacklistChecker(rdb)

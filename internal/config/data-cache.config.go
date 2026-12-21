@@ -15,7 +15,7 @@ type RedisConfig struct {
 }
 
 func LoadRedisConfig() (*RedisConfig, error) {
-	_ = godotenv.Load()
+	godotenv.Load()
 
 	host := os.Getenv("DATA_CACHE_HOST")
 	port := os.Getenv("DATA_CACHE_PORT")
