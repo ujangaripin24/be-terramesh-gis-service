@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,7 +61,7 @@ func main() {
 
 	kafkaClient, err := database.ConnectKafka(kafkaCfg)
 	if err != nil {
-		log.Printf("[SERVICE-USER] Gagal terhubung ke Kafka: %v", err)
+		log.Printf("[SERVICE-GIS] Gagal terhubung ke Kafka: %v", err)
 	} else {
 		defer kafkaClient.Close()
 	}
@@ -69,8 +70,13 @@ func main() {
 	userRepo := repository.NewPostgresUserRepository(db)
 	userUsecase := usecase.NewUserUsecase(userRepo)
 
+	var workerWG sync.WaitGroup
 	userConsumer := usecase.NewUserEventConsumer(kafkaClient, userUsecase, kafkaCfg)
-	go userConsumer.Start(appCtx)
+	workerWG.Add(1)
+	go func() {
+		defer workerWG.Done()
+		userConsumer.Start(appCtx)
+	}()
 
 	// interceptor / guard middleware
 	blacklistChecker := interceptor.NewRedisBlacklistChecker(rdb)
@@ -89,8 +95,44 @@ func main() {
 
 	gisHandler.RegisterRoutes(r)
 
-	fmt.Println("[SERVICE-GIS] Server running on port:", cfg.AppPort)
-	if err := r.Run(":" + cfg.AppPort); err != nil {
+	srv := &http.Server{
+		Addr:    ":" + cfg.AppPort,
+		Handler: r,
+	}
+
+	serverErr := make(chan error, 1)
+	go func() {
+		fmt.Println("[SERVICE-GIS] Server running on port:", cfg.AppPort)
+		if err := srv.ListenAndServe(); err != nil {
+			serverErr <- err
+		}
+	}()
+
+	select {
+	case err := <-serverErr:
 		log.Fatalf("[SERVICE-GIS] Gagal menjalankan server: %v", err)
+	case <-appCtx.Done():
+		stop()
+		log.Println("[SERVICE-GIS] Context canceled, shutting down gracefully...")
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("[SERVICE-GIS] Paksa menutup server HTTP: %v", err)
+		}
+
+		workerDone := make(chan struct{})
+		go func() {
+			workerWG.Wait()
+			close(workerDone)
+		}()
+
+		select {
+		case <-workerDone:
+		case <-shutdownCtx.Done():
+		}
+
+		log.Println("[SERVICE-GIS] Server berhasil dimatikan")
 	}
 }
