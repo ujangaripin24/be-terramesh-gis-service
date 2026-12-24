@@ -4,8 +4,10 @@ import (
 	"be-terramesh-gis-service/internal/domain/entity"
 	"be-terramesh-gis-service/internal/domain/repository"
 	"be-terramesh-gis-service/internal/shared"
+	messagebroker "be-terramesh-gis-service/internal/shared/message-broker"
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 )
@@ -13,14 +15,32 @@ import (
 type UserUsecase interface {
 	SyncActivatedUser(ctx context.Context, eventType string, data entity.UserActivatedEventData) error
 	GetMyProfile(ctx context.Context, userUUID string) (*entity.User, error)
+	RegisterEventHandlers(consumer *messagebroker.EventConsumer)
 }
 
 type userUsecase struct {
 	userRepo repository.UserRepository
 }
 
-func NewUserUsecase(userRepo repository.UserRepository) UserUsecase {
-	return &userUsecase{userRepo: userRepo}
+// RegisterEventHandlers implements [UserUsecase].
+func (u *userUsecase) RegisterEventHandlers(consumer *messagebroker.EventConsumer) {
+	if consumer == nil {
+		return
+	}
+	consumer.On(entity.EventUserActivated, func(ctx context.Context, evt messagebroker.EventEnvelope) error {
+		var data entity.UserActivatedEventData
+		if err := evt.DecodeData(&data); err != nil {
+			return err
+		}
+
+		if err := u.SyncActivatedUser(ctx, evt.EventType, data); err != nil {
+			return err
+		}
+
+		log.Printf("[USER-CONSUMER] User tersinkronisasi ke tbl_users (id=%s, username=%s, role=%s)",
+			data.ID, data.Username, data.Role)
+		return nil
+	})
 }
 
 func (u *userUsecase) SyncActivatedUser(ctx context.Context, eventType string, data entity.UserActivatedEventData) error {
@@ -83,4 +103,8 @@ func (u *userUsecase) GetMyProfile(ctx context.Context, userUUID string) (*entit
 	}
 
 	return user, nil
+}
+
+func NewUserUsecase(userRepo repository.UserRepository) UserUsecase {
+	return &userUsecase{userRepo: userRepo}
 }

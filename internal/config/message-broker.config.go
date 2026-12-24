@@ -10,6 +10,7 @@ import (
 const (
 	DefaultAuthEventsTopic   = "terramesh.auth.user.events"
 	DefaultUserConsumerGroup = "terramesh-user-service-group"
+	DefaultUserEventsTopic   = "terramesh.user.events"
 	DefaultGISEventsTopic    = "terramesh.gis.spatial.events"
 )
 
@@ -22,6 +23,7 @@ type KafkaConfig struct {
 	ClientID        string
 	ConsumerGroup   string
 	AuthEventsTopic string
+	UserEventsTopic string
 }
 
 func LoadKafkaConfig() (*KafkaConfig, error) {
@@ -52,7 +54,7 @@ func LoadKafkaConfig() (*KafkaConfig, error) {
 	clientID := strings.TrimSpace(getEnv("KAFKA_CLIENT_ID", "terramesh-user-service"))
 	consumerGroup := strings.TrimSpace(getEnv("KAFKA_CONSUMER_GROUP", DefaultUserConsumerGroup))
 	authEventsTopic := strings.TrimSpace(getEnv("KAFKA_TOPIC_AUTH_EVENTS", DefaultAuthEventsTopic))
-
+	userEventsTopic := strings.TrimSpace(getEnv("KAFKA_TOPIC_USER_EVENTS", DefaultUserEventsTopic))
 	return &KafkaConfig{
 		Host:            host,
 		Port:            port,
@@ -62,5 +64,6 @@ func LoadKafkaConfig() (*KafkaConfig, error) {
 		ClientID:        clientID,
 		ConsumerGroup:   consumerGroup,
 		AuthEventsTopic: authEventsTopic,
+		UserEventsTopic: userEventsTopic,
 	}, nil
 }

@@ -7,6 +7,8 @@ import (
 	"be-terramesh-gis-service/internal/domain/repository"
 	"be-terramesh-gis-service/internal/domain/usecase"
 	"be-terramesh-gis-service/internal/shared/interceptor"
+	messagebroker "be-terramesh-gis-service/internal/shared/message-broker"
+
 	"context"
 	"fmt"
 	"log"
@@ -66,16 +68,24 @@ func main() {
 		defer kafkaClient.Close()
 	}
 
-	// dependency injection (clean architecture)
+	broker := messagebroker.NewBroker(db, kafkaClient, kafkaCfg.ClientID)
+
 	userRepo := repository.NewPostgresUserRepository(db)
-	userUsecase := usecase.NewUserUsecase(userRepo)
+	userUsecase := usecase.NewUserUsecase(userRepo, broker, kafkaCfg)
 
 	var workerWG sync.WaitGroup
-	userConsumer := usecase.NewUserEventConsumer(kafkaClient, userUsecase, kafkaCfg)
 	workerWG.Add(1)
 	go func() {
 		defer workerWG.Done()
-		userConsumer.Start(appCtx)
+		broker.StartOutboxWorker(appCtx)
+	}()
+
+	authEventsConsumer := broker.NewConsumer(kafkaCfg.AuthEventsTopic, kafkaCfg.ConsumerGroup)
+	userUsecase.RegisterEventHandlers(authEventsConsumer)
+	workerWG.Add(1)
+	go func() {
+		defer workerWG.Done()
+		authEventsConsumer.Start(appCtx)
 	}()
 
 	// interceptor / guard middleware
