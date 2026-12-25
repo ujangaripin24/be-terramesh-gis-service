@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	DefaultAuthEventsTopic   = "terramesh.auth.user.events"
-	DefaultUserConsumerGroup = "terramesh-user-service-group"
-	DefaultUserEventsTopic   = "terramesh.user.events"
-	DefaultGISEventsTopic    = "terramesh.gis.spatial.events"
+	DefaultAuthEventsTopic  = "terramesh.auth.user.events"
+	DefaultUserEventsTopic  = "terramesh.user.events"
+	DefaultGISEventsTopic   = "terramesh.gis.spatial.events"
+	DefaultGISConsumerGroup = "terramesh-gis-service-group"
 )
 
 type KafkaConfig struct {
@@ -24,6 +24,7 @@ type KafkaConfig struct {
 	ConsumerGroup   string
 	AuthEventsTopic string
 	UserEventsTopic string
+	GISEventsTopic  string
 }
 
 func LoadKafkaConfig() (*KafkaConfig, error) {
@@ -51,10 +52,12 @@ func LoadKafkaConfig() (*KafkaConfig, error) {
 		return nil, fmt.Errorf("kredensial SASL Kafka (KAFKA_SERVICE_USER & KAFKA_SERVICE_PASSWORD) wajib diatur di .env")
 	}
 
-	clientID := strings.TrimSpace(getEnv("KAFKA_CLIENT_ID", "terramesh-user-service"))
-	consumerGroup := strings.TrimSpace(getEnv("KAFKA_CONSUMER_GROUP", DefaultUserConsumerGroup))
+	clientID := strings.TrimSpace(getEnv("KAFKA_CLIENT_ID", "terramesh-gis-service"))
+	consumerGroup := strings.TrimSpace(getEnv("KAFKA_CONSUMER_GROUP", DefaultGISConsumerGroup))
 	authEventsTopic := strings.TrimSpace(getEnv("KAFKA_TOPIC_AUTH_EVENTS", DefaultAuthEventsTopic))
 	userEventsTopic := strings.TrimSpace(getEnv("KAFKA_TOPIC_USER_EVENTS", DefaultUserEventsTopic))
+	gisEventsTopic := strings.TrimSpace(getEnv("KAFKA_TOPIC_GIS_EVENTS", DefaultGISEventsTopic))
+
 	return &KafkaConfig{
 		Host:            host,
 		Port:            port,
@@ -65,5 +68,6 @@ func LoadKafkaConfig() (*KafkaConfig, error) {
 		ConsumerGroup:   consumerGroup,
 		AuthEventsTopic: authEventsTopic,
 		UserEventsTopic: userEventsTopic,
+		GISEventsTopic:  gisEventsTopic,
 	}, nil
 }

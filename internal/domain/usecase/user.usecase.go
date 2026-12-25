@@ -20,16 +20,32 @@ type UserUsecase interface {
 }
 
 type userUsecase struct {
-	userRepo        repository.UserRepository
-	broker          messagebroker.MessageBroker
-	userEventsTopic string
+	userRepo       repository.UserRepository
+	broker         messagebroker.MessageBroker
+	gisEventsTopic string
 }
 
-// RegisterEventHandlers implements [UserUsecase].
+// RegisterEventHandlers mendaftarkan handler sinkronisasi user (aktivasi dari auth-service & update role dari user-service).
 func (u *userUsecase) RegisterEventHandlers(consumer *messagebroker.EventConsumer) {
 	if consumer == nil {
 		return
 	}
+
+	consumer.On(entity.EventUserActivated, func(ctx context.Context, evt messagebroker.EventEnvelope) error {
+		var data entity.UserActivatedEventData
+		if err := evt.DecodeData(&data); err != nil {
+			return err
+		}
+
+		if err := u.SyncActivatedUser(ctx, evt.EventType, data); err != nil {
+			return err
+		}
+
+		log.Printf("[GIS-CONSUMER] User aktif tersinkronisasi ke tbl_users (id=%s, username=%s, role=%s)",
+			data.ID, data.Username, data.Role)
+		return nil
+	})
+
 	consumer.On(entity.EventUserRoleUpdated, func(ctx context.Context, evt messagebroker.EventEnvelope) error {
 		var data entity.UserRoleUpdatedEventData
 		if err := evt.DecodeData(&data); err != nil {
@@ -51,7 +67,7 @@ func (u *userUsecase) RegisterEventHandlers(consumer *messagebroker.EventConsume
 			return err
 		}
 
-		log.Printf("[AUTH-CONSUMER] Role user tersinkronisasi ke tbl_auth (id=%s, role=%s)", cleanID, cleanRole)
+		log.Printf("[GIS-CONSUMER] Role user tersinkronisasi ke tbl_users (id=%s, role=%s)", cleanID, cleanRole)
 		return nil
 	})
 }
@@ -123,13 +139,13 @@ func NewUserUsecase(
 	broker messagebroker.MessageBroker,
 	kafkaCfg *config.KafkaConfig,
 ) UserUsecase {
-	userEventsTopic := config.DefaultUserEventsTopic
-	if kafkaCfg != nil && strings.TrimSpace(kafkaCfg.UserEventsTopic) != "" {
-		userEventsTopic = strings.TrimSpace(kafkaCfg.UserEventsTopic)
+	gisEventsTopic := config.DefaultGISEventsTopic
+	if kafkaCfg != nil && strings.TrimSpace(kafkaCfg.GISEventsTopic) != "" {
+		gisEventsTopic = strings.TrimSpace(kafkaCfg.GISEventsTopic)
 	}
 	return &userUsecase{
-		userRepo:        userRepo,
-		broker:          broker,
-		userEventsTopic: userEventsTopic,
+		userRepo:       userRepo,
+		broker:         broker,
+		gisEventsTopic: gisEventsTopic,
 	}
 }

@@ -47,6 +47,7 @@ func (r *postgresUserRepository) UpsertFromEvent(ctx context.Context, user *enti
 		return shared.ErrDatabaseUnavailable
 	}
 
+	exec := messagebroker.ExtractDBTX(ctx, r.db)
 	const query = `
 		INSERT INTO tbl_users (
 			id,
@@ -71,7 +72,7 @@ func (r *postgresUserRepository) UpsertFromEvent(ctx context.Context, user *enti
 		WHERE tbl_users.updated_at <= EXCLUDED.updated_at
 	`
 
-	_, err := r.db.ExecContext(
+	_, err := exec.ExecContext(
 		ctx,
 		query,
 		user.ID,
@@ -96,6 +97,7 @@ func (r *postgresUserRepository) FindByID(ctx context.Context, id string) (*enti
 		return nil, shared.ErrDatabaseUnavailable
 	}
 
+	exec := messagebroker.ExtractDBTX(ctx, r.db)
 	const query = `
 		SELECT id, event_type, username, email, role, provider, is_active, created_at, updated_at
 		FROM tbl_users
@@ -104,7 +106,7 @@ func (r *postgresUserRepository) FindByID(ctx context.Context, id string) (*enti
 	`
 
 	user := &entity.User{}
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
+	err := exec.QueryRowContext(ctx, query, id).Scan(
 		&user.ID,
 		&user.EventType,
 		&user.Username,
