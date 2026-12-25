@@ -14,7 +14,7 @@ import (
 )
 
 type UserUsecase interface {
-	SyncActivatedUser(ctx context.Context, eventType string, data entity.UserActivatedEventData) error
+	SyncUserSnapshot(ctx context.Context, eventType string, data entity.UserSnapshotEventData) error
 	GetMyProfile(ctx context.Context, userUUID string) (*entity.User, error)
 	RegisterEventHandlers(consumer *messagebroker.EventConsumer)
 }
@@ -25,65 +25,59 @@ type userUsecase struct {
 	gisEventsTopic string
 }
 
-// RegisterEventHandlers mendaftarkan handler sinkronisasi user (aktivasi dari auth-service & update role dari user-service).
+// RegisterEventHandlers menangani seluruh event siklus hidup user (USER_ACTIVATED, USER_ROLE_UPDATED, USER_DETAIL_UPDATED)
+// menggunakan pola Self-Healing UPSERT (otomatis INSERT jika tabel masih kosong, atau UPDATE jika sudah ada).
 func (u *userUsecase) RegisterEventHandlers(consumer *messagebroker.EventConsumer) {
 	if consumer == nil {
 		return
 	}
 
-	consumer.On(entity.EventUserActivated, func(ctx context.Context, evt messagebroker.EventEnvelope) error {
-		var data entity.UserActivatedEventData
+	upsertHandler := func(ctx context.Context, evt messagebroker.EventEnvelope) error {
+		var data entity.UserSnapshotEventData
 		if err := evt.DecodeData(&data); err != nil {
 			return err
 		}
 
-		if err := u.SyncActivatedUser(ctx, evt.EventType, data); err != nil {
+		if err := u.SyncUserSnapshot(ctx, evt.EventType, data); err != nil {
 			return err
 		}
 
-		log.Printf("[GIS-CONSUMER] User aktif tersinkronisasi ke tbl_users (id=%s, username=%s, role=%s)",
-			data.ID, data.Username, data.Role)
+		log.Printf("[GIS-CONSUMER] Event %s tersinkronisasi (UPSERT) ke tbl_users (id=%s, username=%s, role=%s)",
+			evt.EventType, data.ID, data.Username, data.Role)
 		return nil
-	})
+	}
 
-	consumer.On(entity.EventUserRoleUpdated, func(ctx context.Context, evt messagebroker.EventEnvelope) error {
-		var data entity.UserRoleUpdatedEventData
-		if err := evt.DecodeData(&data); err != nil {
-			return err
-		}
-
-		cleanID := strings.TrimSpace(data.ID)
-		cleanRole := entity.UserRole(strings.ToUpper(strings.TrimSpace(data.Role)))
-		if cleanID == "" || cleanRole == "" {
-			return fmt.Errorf("payload USER_ROLE_UPDATED tidak lengkap (id=%q, role=%q)", cleanID, cleanRole)
-		}
-
-		updatedAt := data.UpdatedAt
-		if updatedAt.IsZero() {
-			updatedAt = time.Now().UTC()
-		}
-
-		if err := u.userRepo.SyncRoleFromEvent(ctx, cleanID, evt.EventType, cleanRole, updatedAt); err != nil {
-			return err
-		}
-
-		log.Printf("[GIS-CONSUMER] Role user tersinkronisasi ke tbl_users (id=%s, role=%s)", cleanID, cleanRole)
-		return nil
-	})
+	consumer.On(entity.EventUserActivated, upsertHandler)
+	consumer.On(entity.EventUserRoleUpdated, upsertHandler)
+	consumer.On(entity.EventUserDetailUpdated, upsertHandler)
 }
 
-func (u *userUsecase) SyncActivatedUser(ctx context.Context, eventType string, data entity.UserActivatedEventData) error {
+func (u *userUsecase) SyncUserSnapshot(ctx context.Context, eventType string, data entity.UserSnapshotEventData) error {
 	id := strings.TrimSpace(data.ID)
 	username := strings.TrimSpace(data.Username)
 	email := strings.ToLower(strings.TrimSpace(data.Email))
 	role := strings.ToUpper(strings.TrimSpace(data.Role))
 	provider := strings.ToUpper(strings.TrimSpace(data.Provider))
 
-	if id == "" || username == "" || email == "" {
-		return fmt.Errorf("payload event tidak lengkap (id=%q, username=%q, email=%q)", id, username, email)
+	if id == "" {
+		return fmt.Errorf("payload event %s tidak memiliki id user", eventType)
 	}
+
+	// Fallback aman jika menerima pesan format lama yang hanya membawa id + role tanpa username/email
+	if (username == "" || email == "") && role != "" {
+		updatedAt := data.UpdatedAt
+		if updatedAt.IsZero() {
+			updatedAt = time.Now().UTC()
+		}
+		return u.userRepo.SyncRoleFromEvent(ctx, id, eventType, entity.UserRole(role), updatedAt)
+	}
+
+	if username == "" || email == "" {
+		return fmt.Errorf("payload event %s tidak lengkap (id=%q, username=%q, email=%q)", eventType, id, username, email)
+	}
+
 	if role == "" {
-		role = "USER"
+		role = string(entity.RoleUser)
 	}
 	if provider == "" {
 		provider = "MANUAL"
@@ -92,13 +86,19 @@ func (u *userUsecase) SyncActivatedUser(ctx context.Context, eventType string, d
 		eventType = entity.EventUserActivated
 	}
 
-	createdAt := data.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now().UTC()
+	// Jika field is_active tidak dikirim pada pesan versi lama dari event update, default true karena hanya user aktif yang bisa update
+	isActive := true
+	if data.IsActive != nil {
+		isActive = *data.IsActive
 	}
+
 	updatedAt := data.UpdatedAt
 	if updatedAt.IsZero() {
-		updatedAt = createdAt
+		updatedAt = time.Now().UTC()
+	}
+	createdAt := data.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = updatedAt
 	}
 
 	user := &entity.User{
@@ -108,7 +108,7 @@ func (u *userUsecase) SyncActivatedUser(ctx context.Context, eventType string, d
 		Email:     email,
 		Role:      role,
 		Provider:  provider,
-		IsActive:  data.IsActive,
+		IsActive:  isActive,
 		CreatedAt: createdAt.UTC(),
 		UpdatedAt: updatedAt.UTC(),
 	}
