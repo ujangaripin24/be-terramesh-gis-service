@@ -2,8 +2,19 @@ package entity
 
 import "time"
 
+type UserRole string
+
 const (
+	RoleSuperAdmin UserRole = "SUPERADMIN"
+	RoleAdmin      UserRole = "ADMIN"
+	RoleUser       UserRole = "USER"
+	RoleGuest      UserRole = "GUEST"
+)
+
+const (
+	EventUserRegistered    = "USER_REGISTERED"
 	EventUserActivated     = "USER_ACTIVATED"
+	EventUserRoleUpdated   = "USER_ROLE_UPDATED"
 	SupportedSchemaVersion = 1
 )
 
@@ -27,5 +38,13 @@ type UserActivatedEventData struct {
 	Provider  string    `json:"provider"`
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type UserRoleUpdatedEventData struct {
+	ID        string    `json:"id"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

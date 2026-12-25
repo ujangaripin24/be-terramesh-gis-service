@@ -8,8 +8,8 @@ import (
 	"be-terramesh-gis-service/internal/domain/usecase"
 	"be-terramesh-gis-service/internal/shared/interceptor"
 	messagebroker "be-terramesh-gis-service/internal/shared/message-broker"
-
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -80,7 +80,7 @@ func main() {
 		broker.StartOutboxWorker(appCtx)
 	}()
 
-	authEventsConsumer := broker.NewConsumer(kafkaCfg.AuthEventsTopic, kafkaCfg.ConsumerGroup)
+	authEventsConsumer := broker.NewConsumer(kafkaCfg.AuthEventsTopic, kafkaCfg.ConsumerGroup, kafkaCfg.UserEventsTopic)
 	userUsecase.RegisterEventHandlers(authEventsConsumer)
 	workerWG.Add(1)
 	go func() {
@@ -113,7 +113,7 @@ func main() {
 	serverErr := make(chan error, 1)
 	go func() {
 		fmt.Println("[SERVICE-GIS] Server running on port:", cfg.AppPort)
-		if err := srv.ListenAndServe(); err != nil {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
 	}()

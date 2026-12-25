@@ -3,22 +3,43 @@ package repository
 import (
 	"be-terramesh-gis-service/internal/domain/entity"
 	"be-terramesh-gis-service/internal/shared"
+	messagebroker "be-terramesh-gis-service/internal/shared/message-broker"
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 type UserRepository interface {
 	UpsertFromEvent(ctx context.Context, user *entity.User) error
 	FindByID(ctx context.Context, id string) (*entity.User, error)
+	SyncRoleFromEvent(ctx context.Context, id, eventType string, role entity.UserRole, updatedAt time.Time) error
 }
 
 type postgresUserRepository struct {
 	db *sql.DB
 }
 
-func NewPostgresUserRepository(db *sql.DB) UserRepository {
-	return &postgresUserRepository{db: db}
+// SyncRoleFromEvent implements [UserRepository].
+func (r *postgresUserRepository) SyncRoleFromEvent(ctx context.Context, id string, eventType string, role entity.UserRole, updatedAt time.Time) error {
+	if r.db == nil {
+		return shared.ErrDatabaseUnavailable
+	}
+
+	exec := messagebroker.ExtractDBTX(ctx, r.db)
+	const query = `
+		UPDATE tbl_users
+		SET event_type = $2,
+		    role       = $3,
+		    updated_at = $4
+		WHERE id = $1
+		  AND updated_at <= $4
+	`
+	_, err := exec.ExecContext(ctx, query, id, eventType, role, updatedAt.UTC())
+	if err != nil {
+		return shared.NewInternalError("Gagal menyinkronkan perubahan role user ke tbl_users", err)
+	}
+	return nil
 }
 
 func (r *postgresUserRepository) UpsertFromEvent(ctx context.Context, user *entity.User) error {
@@ -102,4 +123,8 @@ func (r *postgresUserRepository) FindByID(ctx context.Context, id string) (*enti
 	}
 
 	return user, nil
+}
+
+func NewPostgresUserRepository(db *sql.DB) UserRepository {
+	return &postgresUserRepository{db: db}
 }
