@@ -66,6 +66,11 @@ var (
 		Code:       "USER_NOT_FOUND",
 		Message:    "Akun pengguna tidak ditemukan",
 	}
+	ErrInvalidUserUUID = &AppError{
+		StatusCode: http.StatusBadRequest,
+		Code:       "INVALID_USER_UUID",
+		Message:    "Format UUID pengguna tidak valid",
+	}
 	ErrInvalidCredentials = &AppError{
 		StatusCode: http.StatusUnauthorized,
 		Code:       "INVALID_CREDENTIALS",

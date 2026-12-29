@@ -121,6 +121,9 @@ func (u *userUsecase) GetMyProfile(ctx context.Context, userUUID string) (*entit
 	if cleanID == "" {
 		return nil, shared.ErrMissingAuthToken
 	}
+	if !shared.IsValidUUID(cleanID) {
+		return nil, shared.ErrInvalidAccessToken
+	}
 
 	user, err := u.userRepo.FindByID(ctx, cleanID)
 	if err != nil {
